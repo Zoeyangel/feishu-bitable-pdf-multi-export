@@ -67,7 +67,7 @@ class PDFService {
 
       // 使用html2canvas截图
       const canvas = await html2canvas(container, {
-        scale: 2,  // 保持高质量
+        scale: 2,
         useCORS: true,
         logging: false,
         backgroundColor: '#ffffff',
@@ -80,7 +80,7 @@ class PDFService {
         format: 'a4',
       });
 
-      const imgData = canvas.toDataURL('image/png');
+      const imgData = canvas.toDataURL('image/jpeg', 0.90);
 
       // 计算尺寸
       // canvas像素 / DPI * 25.4 = mm
@@ -108,7 +108,7 @@ class PDFService {
       // 居中放置（水平居中）
       const x = margin;
 
-      pdf.addImage(imgData, 'PNG', x, margin, finalWidth, finalHeight);
+      pdf.addImage(imgData, 'JPEG', x, margin, finalWidth, finalHeight);
 
       // 添加可点击链接
       links.forEach(link => {
@@ -163,7 +163,7 @@ class PDFService {
 
       // 使用html2canvas截图
       const canvas = await html2canvas(container, {
-        scale: 2,  // 保持高质量
+        scale: 2,
         useCORS: true,
         logging: false,
         backgroundColor: '#ffffff',
