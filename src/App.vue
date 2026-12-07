@@ -161,7 +161,7 @@ import { isConfirmedDashboardMode } from './utils/runtimeMode';
 import { findSerialFieldInList } from './utils/serialFieldMatcher';
 import { getSearchTableLookupStrategy, shouldValidateTargetView } from './utils/searchTableStrategy';
 import { matchesTagFieldName } from './utils/tagMatcher';
-import { appendInvoiceSuffix, stripInvoiceSuffix } from './utils/invoiceNumber';
+import { appendInvoiceSuffix, buildInvoiceFileName, stripInvoiceSuffix } from './utils/invoiceNumber';
 import { analyzeInvoiceTags, type InvoiceTagAnalysis } from './utils/invoiceTagAnalysis';
 import { FieldType, type AggregatedOrder, type FieldMeta, type Selection, type InvoiceTableContext } from './types';
 
@@ -785,7 +785,7 @@ const onDownload = async () => {
       : undefined;
 
     const filename = template.id === 'invoice' && invoiceNumber
-      ? `Invoice_${invoiceNumber}.pdf`
+      ? buildInvoiceFileName(invoiceNumber)
       : `export_${Date.now()}.pdf`;
 
     await pdfService.download(

@@ -45,6 +45,14 @@ npm run dev
 npm run build
 ```
 
+### 测试
+
+```bash
+npm test
+```
+
+覆盖 Tag 解析、Void 过滤、后缀/文件名、水印 HTML、Invoice/默认模板以及完整的导出数据流。
+
 ## 部署到 GitHub Pages
 
 项目已配置 GitHub Actions 自动部署，推送代码后会自动构建并部署到 GitHub Pages。

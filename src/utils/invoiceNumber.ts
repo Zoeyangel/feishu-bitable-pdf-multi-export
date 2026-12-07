@@ -21,3 +21,9 @@ export const normalizeInvoiceNumberForKey = (value: string): string =>
  */
 export const appendInvoiceSuffix = (base: string, suffix: InvoiceSuffix | ''): string =>
   base ? `${base}${suffix}` : '';
+
+/**
+ * Invoice 下载文件名；没有显示号时返回空串，由调用方回退。
+ */
+export const buildInvoiceFileName = (invoiceNumber: string): string =>
+  invoiceNumber ? `Invoice_${invoiceNumber}.pdf` : '';
