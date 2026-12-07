@@ -40,3 +40,7 @@ src/types/index.js
 
 # Docs (不需要发布到仓库)
 docs/
+
+# Local planning and mock artifacts
+.scratch/
+mock/
