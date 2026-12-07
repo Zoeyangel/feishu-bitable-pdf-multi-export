@@ -20,8 +20,8 @@ function generateInvoiceHTML(
   const getValueByField = (fieldName: string): string => {
     const fn = fieldName.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-    // 只有模板允许编辑的字段才使用 editedValues，
-    // 避免把全量聚合（含 Void 行）的旧值带进 Invoice。
+    // 可编辑表头是订单级信息，使用面板值（editedValues）。
+    // DataPreview 会用非 Void 行的表头覆盖；非 Void 行没有该字段时沿用旧值。
     if (editedValues) {
       if (fn === 'ponumber' && editedValues['poNumber'] !== undefined) return editedValues['poNumber'];
       if (fn === 'shippingmethod' && editedValues['shippingMethod'] !== undefined) return editedValues['shippingMethod'];

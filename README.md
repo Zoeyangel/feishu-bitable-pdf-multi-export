@@ -80,6 +80,7 @@ Invoice 模板会自动：
 
 - **后缀只用于导出**：表格里的 PI号 始终是基础号（如 `AG-1794`），`_Revised` / `_Refund` 只出现在 PDF 的 Invoice number、文件名和默认模板的 PI号 行。
 - **后缀由非 Void 行决定**：Void 行不参与后缀，也不显示在 Invoice PDF 里；默认模板仍列出全部行。
+- **表头不随 Void 消失**：Void 只隐藏商品行。PO number、Bill To、Ship To 等订单级表头不会因为只出现在 Void 行而被清空；非 Void 行有该字段时优先用新值。
 - **首次创建也按 Tag 加后缀**：没有历史 PI号 时先生成 `AG-NNN`，再按 Tag 拼后缀；回填仍只写 `AG-NNN`。
 - **回填**：新行 PI 为空时写入该流水号的历史基础号；PI日期 为空时写当天；已有值不覆盖。
 - **退款**：把已有行的 Tag 改成 Refund 即可，行内容和金额不变，只多 `_Refund` 后缀和文件名。
