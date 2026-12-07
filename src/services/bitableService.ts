@@ -1,6 +1,7 @@
 import { bitable } from '@lark-base-open/js-sdk';
-import type { FieldMeta, RecordData, Selection, FieldType, AggregatedOrder, OrderHeader, OrderItem, FieldConflict } from '../types';
+import type { FieldMeta, RecordData, Selection, FieldType, AggregatedOrder, OrderHeader, OrderItem, FieldConflict, InvoiceTag } from '../types';
 import { findSerialFieldInList, matchesSerialFieldName } from '../utils/serialFieldMatcher';
+import { matchesTagFieldName, parseInvoiceTag } from '../utils/tagMatcher';
 
 // 商品级字段名列表
 const ITEM_FIELDS = ['PRODUCTS', 'QTY', 'UNIT PRICE', 'Amount', 'Description(颜色/印刷等)'];
@@ -9,6 +10,7 @@ const KNOWN_FIELD_NAMES = [
   '流水号',
   'PI号',
   'PI日期',
+  'Tag',
   'PO number',
   'Bill to',
   'Ship to',
@@ -27,6 +29,13 @@ const KNOWN_FIELD_NAMES = [
   'Setup Charge',
   'AMOUNT 2',
 ];
+
+interface AggregateOrderOptions {
+  /** Tag 字段 id；不传时按列名 Tag 识别 */
+  tagFieldId?: string;
+  /** 为 true 时跳过 Tag=Void 的行（仅用于 Invoice 展示） */
+  excludeVoid?: boolean;
+}
 
 class BitableService {
   /**
@@ -286,7 +295,7 @@ class BitableService {
   /**
    * 【核心】聚合多行记录为一个订单对象
    */
-  aggregateOrder(records: RecordData[]): AggregatedOrder {
+  aggregateOrder(records: RecordData[], options: AggregateOrderOptions = {}): AggregatedOrder {
     if (records.length === 0) {
       return {
         serialNo: '',
@@ -299,16 +308,33 @@ class BitableService {
       };
     }
 
+    // Invoice 展示用聚合：跳过 Void 行；全量聚合（不传 excludeVoid）保留所有行
+    const includedRecords = options.excludeVoid
+      ? records.filter(record => this.readRecordTag(record, options.tagFieldId) !== 'Void')
+      : records;
+
     const conflicts: FieldConflict[] = [];
     const header: OrderHeader = { serialNo: '', poNumber: '', billTo: '', shipTo: '' };
     const items: OrderItem[] = [];
     const headerFields: Record<string, string[]> = {};
 
-    for (const record of records) {
-      const item: OrderItem = { product: '', qty: '', unitPrice: '', amount: '', description: '' };
+    for (const record of includedRecords) {
+      const item: OrderItem = {
+        product: '',
+        qty: '',
+        unitPrice: '',
+        amount: '',
+        description: '',
+        tag: this.readRecordTag(record, options.tagFieldId),
+      };
 
       for (const field of record.fields) {
         const value = field.value.trim();
+
+        // Tag 是行级字段，不进入订单头，也不触发字段冲突
+        if (this.isTagField(field, options.tagFieldId)) {
+          continue;
+        }
 
         if (this.isItemField(field.fieldName)) {
           const fieldName = field.fieldName.toLowerCase().replace(/\s+/g, '');
@@ -364,7 +390,7 @@ class BitableService {
 
     // 读取 shippingCost，同样清理货币符号
     let shippingCost = '';
-    for (const record of records) {
+    for (const record of includedRecords) {
       for (const field of record.fields) {
         const fn = field.fieldName.toLowerCase().replace(/\s+/g, '');
         if (fn === 'shippingcost' || fn === 'shipping') shippingCost = field.value;
@@ -382,9 +408,31 @@ class BitableService {
       subtotal: '$' + subtotal.toFixed(2),
       shippingCost: shippingCost.startsWith('$') ? shippingCost : shippingCost ? '$' + this.parseNumeric(shippingCost).toFixed(2) : '',
       total: '$' + finalTotal,
-      sourceRecordIds: records.map(r => r.recordId),
+      sourceRecordIds: includedRecords.map(r => r.recordId),
       conflicts: conflicts.length > 0 ? conflicts : undefined,
     };
+  }
+
+  /**
+   * 读取一行的 Tag（按字段 id 或列名 Tag 识别）
+   */
+  private readRecordTag(record: RecordData, tagFieldId?: string): InvoiceTag | null {
+    const field = record.fields.find(f =>
+      (!!tagFieldId && f.fieldId === tagFieldId) || matchesTagFieldName(f.fieldName)
+    );
+
+    return parseInvoiceTag(field?.value);
+  }
+
+  /**
+   * 判断字段是否为本行的 Tag 列
+   */
+  private isTagField(
+    field: { fieldId: string; fieldName: string },
+    tagFieldId?: string
+  ): boolean {
+    return (!!tagFieldId && field.fieldId === tagFieldId)
+      || matchesTagFieldName(field.fieldName);
   }
 
   /**

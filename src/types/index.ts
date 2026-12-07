@@ -56,6 +56,12 @@ export interface OrderHeader {
   [key: string]: string;
 }
 
+// 发票标签
+export type InvoiceTag = 'Revised' | 'Refund' | 'Void';
+
+// 发票后缀
+export type InvoiceSuffix = '_Revised' | '_Refund';
+
 // 订单明细行（商品级字段）
 export interface OrderItem {
   product: string;        // 商品名
@@ -63,6 +69,7 @@ export interface OrderItem {
   qty: string;            // 数量
   unitPrice: string;      // 单价
   amount: string;         // 金额
+  tag?: InvoiceTag | null; // 行级发票标签
 }
 
 // 聚合订单
@@ -111,7 +118,7 @@ export interface IPDFTemplate {
   name: string;
   description: string;
   fields?: TemplateFieldConfig;
-  generate(data: AggregatedOrder, editedValues?: Record<string, string>): string;
+  generate(data: AggregatedOrder, editedValues?: Record<string, string>, invoiceNumber?: string): string;
 }
 
 // 飞书选中信息

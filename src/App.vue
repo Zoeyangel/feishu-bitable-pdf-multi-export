@@ -71,18 +71,20 @@
               <ExportPanel
                 :templates="templates"
                 :selectedTemplate="selectedTemplate"
-                :disabled="selectedFields.length === 0 || !!templateError"
+                :disabled="selectedFields.length === 0 || !!templateError || !!invoicePreflightError"
                 :templateError="templateError"
+                :preflightError="invoicePreflightError"
                 @update:template="onTemplateUpdate"
                 @preview="onPreview"
                 @download="onDownload"
               />
               <DataPreview
-                :order="aggregatedOrder"
+                :order="displayOrder"
                 :selectedFields="selectedFields"
                 :selectedTemplate="selectedTemplate"
                 :editedValues="editedValues"
-                :invoiceNumber="currentInvoiceNumber"
+                :invoiceNumber="displayInvoiceNumber"
+                :tagHint="selectedTemplate === 'invoice' ? tagHint : null"
                 @update:editedValues="onEditedValuesUpdate"
               />
             </template>
@@ -112,18 +114,20 @@
         <ExportPanel
           :templates="templates"
           :selectedTemplate="selectedTemplate"
-          :disabled="selectedFields.length === 0 || !!templateError"
+          :disabled="selectedFields.length === 0 || !!templateError || !!invoicePreflightError"
           :templateError="templateError"
+          :preflightError="invoicePreflightError"
           @update:template="onTemplateUpdate"
           @preview="onPreview"
           @download="onDownload"
         />
         <DataPreview
-          :order="aggregatedOrder"
+          :order="displayOrder"
           :selectedFields="selectedFields"
           :selectedTemplate="selectedTemplate"
           :editedValues="editedValues"
-          :invoiceNumber="currentInvoiceNumber"
+          :invoiceNumber="displayInvoiceNumber"
+          :tagHint="selectedTemplate === 'invoice' ? tagHint : null"
           @update:editedValues="onEditedValuesUpdate"
         />
       </template>
@@ -156,6 +160,9 @@ import { matchesPiNumberFieldName } from './utils/piFieldMatcher';
 import { isConfirmedDashboardMode } from './utils/runtimeMode';
 import { findSerialFieldInList } from './utils/serialFieldMatcher';
 import { getSearchTableLookupStrategy, shouldValidateTargetView } from './utils/searchTableStrategy';
+import { matchesTagFieldName } from './utils/tagMatcher';
+import { appendInvoiceSuffix, stripInvoiceSuffix } from './utils/invoiceNumber';
+import { analyzeInvoiceTags, type InvoiceTagAnalysis } from './utils/invoiceTagAnalysis';
 import { FieldType, type AggregatedOrder, type FieldMeta, type Selection, type InvoiceTableContext } from './types';
 
 // 环境检测
@@ -181,6 +188,8 @@ const error = ref<string | null>(null);
 const selection = ref<Selection | null>(null);
 const fields = ref<FieldMeta[]>([]);
 const aggregatedOrder = ref<AggregatedOrder | null>(null);
+const invoiceDisplayOrder = ref<AggregatedOrder | null>(null);
+const invoiceTagAnalysis = ref<InvoiceTagAnalysis | null>(null);
 const selectedTemplate = ref('default');
 const templateError = ref<string | null>(null);
 const editedValues = ref<Record<string, string>>({});
@@ -207,6 +216,40 @@ let unsubscribe: (() => void) | null = null;
 const selectedFields = computed(() =>
   fields.value.filter(f => f.selected)
 );
+
+// 当前模板实际展示的订单：Invoice 用排除 Void 的聚合，默认模板用全量聚合
+const displayOrder = computed<AggregatedOrder | null>(() => {
+  if (selectedTemplate.value === 'invoice') {
+    return invoiceDisplayOrder.value ?? aggregatedOrder.value;
+  }
+  return aggregatedOrder.value;
+});
+
+const invoiceSuffix = computed(() => invoiceTagAnalysis.value?.suffix ?? '');
+
+// 基础号：优先用本次加载/生成的号；没有时回退到分析出的历史号
+const baseInvoiceNumber = computed(() =>
+  stripInvoiceSuffix(currentInvoiceNumber.value)
+  || invoiceTagAnalysis.value?.baseInvoiceNumber
+  || ''
+);
+
+// 显示号 = 基础号 + 后缀，只用于 PDF/文件名/面板
+const displayInvoiceNumber = computed(() =>
+  appendInvoiceSuffix(baseInvoiceNumber.value, invoiceSuffix.value)
+);
+
+const invoicePreflightError = computed(() => {
+  if (selectedTemplate.value !== 'invoice') return null;
+
+  const errors = invoiceTagAnalysis.value?.errors ?? [];
+  return errors.length > 0 ? errors.join('；') : null;
+});
+
+const tagHint = computed(() => {
+  if (!invoiceTagAnalysis.value || invoiceTagAnalysis.value.hasTagField) return null;
+  return '未找到 Tag 列，本次导出按普通发票处理（不追加后缀、不添加水印）';
+});
 
 const normalizeLookupText = (value: string): string =>
   value.trim().toLowerCase().replace(/[\s._\\/-]+/g, '');
@@ -236,6 +279,9 @@ const findPiNumberField = (availableFields: FieldMeta[] = fields.value): FieldMe
 
 const findPiDateField = (availableFields: FieldMeta[] = fields.value): FieldMeta | undefined =>
   availableFields.find(matchesPiDateField);
+
+const findTagField = (availableFields: FieldMeta[] = fields.value): FieldMeta | undefined =>
+  availableFields.find(field => matchesTagFieldName(field.name));
 
 /**
  * 从 onConfigChange 事件数据中提取 customConfig。
@@ -458,9 +504,10 @@ const getOrGenerateInvoiceNumber = async (
       piField.id,
       recordId,
     );
-    if (currentValue.trim()) {
-      currentInvoiceNumber.value = currentValue.trim();
-      return currentValue.trim();
+    const baseValue = stripInvoiceSuffix(currentValue);
+    if (baseValue) {
+      currentInvoiceNumber.value = baseValue;
+      return baseValue;
     }
   }
 
@@ -487,6 +534,13 @@ const writeBackInvoiceNumber = async (
     return;
   }
 
+  // 写回只允许基础号；后缀是导出时的临时值，绝不能落到表格里
+  const baseInvoiceNumber = stripInvoiceSuffix(invoiceNumber);
+  if (!baseInvoiceNumber) {
+    console.warn('[App] 发票号为空或只包含后缀，跳过写回');
+    return;
+  }
+
   for (const recordId of sourceRecordIds) {
     if (piField) {
       const currentValue = await bitableService.getCellValue(
@@ -500,7 +554,7 @@ const writeBackInvoiceNumber = async (
           context.tableId,
           piField.id,
           recordId,
-          invoiceNumber
+          baseInvoiceNumber
         );
       }
     }
@@ -555,8 +609,27 @@ const loadOrderBySerialNo = async (
     throw new Error(`未找到流水号为 "${serialNo}" 的记录`);
   }
 
-  // 聚合订单
-  aggregatedOrder.value = bitableService.aggregateOrder(records);
+  // Tag/PI 分析（纯计算，不依赖模板和字段勾选）
+  const tagField = findTagField(context.fields);
+  const analysis = analyzeInvoiceTags(records, {
+    tagFieldId: tagField?.id,
+    piFieldId: context.piNumberField?.id,
+  });
+  invoiceTagAnalysis.value = analysis;
+
+  // 全量聚合：用于 PI 读取/回填与默认模板
+  aggregatedOrder.value = bitableService.aggregateOrder(records, {
+    tagFieldId: tagField?.id,
+  });
+
+  // Invoice 展示聚合：跳过 Void 行
+  invoiceDisplayOrder.value = bitableService.aggregateOrder(records, {
+    tagFieldId: tagField?.id,
+    excludeVoid: true,
+  });
+
+  // 加载时就把历史基础号放到面板和预览上；首次创建时仍留空，等预览/下载再生成
+  currentInvoiceNumber.value = analysis.baseInvoiceNumber;
 
   // 初始化编辑值
   editedValues.value = {};
@@ -640,7 +713,9 @@ const searchBySerialNumber = async () => {
 
 const onPreview = async () => {
   const template = getTemplateById(selectedTemplate.value);
-  if (!template || !aggregatedOrder.value) return;
+  const order = displayOrder.value;
+  if (!template || !order) return;
+  if (template.id === 'invoice' && invoicePreflightError.value) return;
 
   // 打开预览弹窗并显示加载状态
   imagePreviewVisible.value = true;
@@ -649,20 +724,25 @@ const onPreview = async () => {
   imagePreviewUrl.value = '';
 
   try {
-    let invoiceNumber: string | undefined;
-    if (template.id === 'invoice') {
+    if (template.id === 'invoice' && !baseInvoiceNumber.value) {
       if (!invoiceTableContext.value) {
         throw new Error('未找到发票数据表上下文');
       }
-      invoiceNumber = await getOrGenerateInvoiceNumber(invoiceTableContext.value);
+      await getOrGenerateInvoiceNumber(invoiceTableContext.value);
     }
+
+    const invoiceNumber = displayInvoiceNumber.value || undefined;
+    const watermark = template.id === 'invoice'
+      ? invoiceTagAnalysis.value?.watermark || undefined
+      : undefined;
 
     // 生成预览图片
     const imageUrl = await pdfService.generatePreviewImage(
       template,
-      aggregatedOrder.value,
+      order,
       editedValues.value,
-      invoiceNumber
+      invoiceNumber,
+      watermark
     );
 
     imagePreviewUrl.value = imageUrl;
@@ -686,25 +766,43 @@ const onImagePreviewRetry = () => {
 
 const onDownload = async () => {
   const template = getTemplateById(selectedTemplate.value);
-  if (!template || !aggregatedOrder.value) return;
+  const order = displayOrder.value;
+  if (!template || !order) return;
+  if (template.id === 'invoice' && invoicePreflightError.value) return;
 
   try {
-    let invoiceNumber: string | undefined;
-    if (template.id === 'invoice') {
+    if (template.id === 'invoice' && !baseInvoiceNumber.value) {
       if (!invoiceTableContext.value) {
         throw new Error('未找到发票数据表上下文');
       }
-      invoiceNumber = currentInvoiceNumber.value || await getOrGenerateInvoiceNumber(invoiceTableContext.value);
+      await getOrGenerateInvoiceNumber(invoiceTableContext.value);
     }
 
-    const filename = invoiceNumber
+    const base = baseInvoiceNumber.value;
+    const invoiceNumber = displayInvoiceNumber.value || undefined;
+    const watermark = template.id === 'invoice'
+      ? invoiceTagAnalysis.value?.watermark || undefined
+      : undefined;
+
+    const filename = template.id === 'invoice' && invoiceNumber
       ? `Invoice_${invoiceNumber}.pdf`
       : `export_${Date.now()}.pdf`;
 
-    await pdfService.download(template, aggregatedOrder.value, filename, editedValues.value, invoiceNumber);
+    await pdfService.download(
+      template,
+      order,
+      filename,
+      editedValues.value,
+      invoiceNumber,
+      watermark
+    );
 
-    if (template.id === 'invoice' && invoiceNumber) {
-      await writeBackInvoiceNumber(invoiceTableContext.value!, invoiceNumber);
+    // 表格里只写基础号，显示号（带后缀）永远不进表
+    if (template.id === 'invoice' && base) {
+      if (!invoiceTableContext.value) {
+        throw new Error('未找到发票数据表上下文');
+      }
+      await writeBackInvoiceNumber(invoiceTableContext.value, base);
     }
   } catch (e) {
     console.error('[App] PDF下载失败:', e);
@@ -792,19 +890,16 @@ const onCancel = () => {
 };
 
 watch(selectedTemplate, () => {
-  currentInvoiceNumber.value = '';
   applyTemplateFieldSelection();
 });
-
-watch(selectedFields, () => {
-  currentInvoiceNumber.value = '';
-}, { deep: true });
 
 const init = async () => {
   error.value = null;
   selection.value = null;
   fields.value = [];
   aggregatedOrder.value = null;
+  invoiceDisplayOrder.value = null;
+  invoiceTagAnalysis.value = null;
 
   // 第一步：立即注册 onSelectionChange，不等模式检测，确保用户点击行不丢失
   // 用 isSidebarMode 标志位控制：检测完成前缓存事件，检测后决定是否处理
@@ -956,6 +1051,8 @@ const handleSelectionChange = async (newSelection: Selection | null) => {
     error.value = null;
     fields.value = [];
     aggregatedOrder.value = null;
+    invoiceDisplayOrder.value = null;
+    invoiceTagAnalysis.value = null;
     invoiceTableContext.value = null;
     currentInvoiceNumber.value = '';
     return;

@@ -9,6 +9,7 @@
 - **实时预览**：导出前预览 PDF 效果
 - **Invoice 编号自动生成**：自动查找最大 AG-XXX 编号并 +1
 - **数据回填**：导出后自动回填 PI号 到多维表格
+- **Tag 发票分类**：按 Revised / Refund / Void 追加 PI号 后缀、隐藏 Void 行并叠加水印
 
 ## 在飞书多维表格中使用
 
@@ -62,7 +63,28 @@ npm run build
 Invoice 模板会自动：
 - 查找表格中 PI号 字段的最大编号
 - 生成下一个编号（AG-XXX 格式）
-- 导出后回填 PI号 到当前记录
+- 导出后回填 PI号 到当前记录（只写空单元格，只写基础号）
+
+## Tag 发票分类
+
+底表新增单选列 `Tag`，值为 `Revised` / `Refund` / `Void`。插件只读 Tag，不修改 Tag。
+
+| 场景 | 显示号 / 文件名 | 水印 | Invoice PDF 行 |
+| --- | --- | --- | --- |
+| 无 Tag | AG-NNN | 无 | 全部行 |
+| Revised | AG-NNN_Revised | Revised | 全部非 Void 行 |
+| Refund | AG-NNN_Refund | Refund | 全部非 Void 行 |
+| 原行 Void + 新行 Revised | AG-NNN_Revised | Revised | 仅新行 |
+
+规则：
+
+- **后缀只用于导出**：表格里的 PI号 始终是基础号（如 `AG-1794`），`_Revised` / `_Refund` 只出现在 PDF 的 Invoice number、文件名和默认模板的 PI号 行。
+- **后缀由非 Void 行决定**：Void 行不参与后缀，也不显示在 Invoice PDF 里；默认模板仍列出全部行。
+- **首次创建也按 Tag 加后缀**：没有历史 PI号 时先生成 `AG-NNN`，再按 Tag 拼后缀；回填仍只写 `AG-NNN`。
+- **回填**：新行 PI 为空时写入该流水号的历史基础号；PI日期 为空时写当天；已有值不覆盖。
+- **退款**：把已有行的 Tag 改成 Refund 即可，行内容和金额不变，只多 `_Refund` 后缀和文件名。
+- **默认模板**：PI号 行显示带后缀的显示号，不单独打印 Tag，不加水印，不参与下面的校验。
+- **校验（仅 Invoice）**：全部行 Void、非 Void 行同时出现 Revised 和 Refund、同一流水号出现多个 PI号 → 显示红色错误并禁用预览/下载。Tag 列缺失时降级为普通发票并提示。
 
 ## 技术栈
 

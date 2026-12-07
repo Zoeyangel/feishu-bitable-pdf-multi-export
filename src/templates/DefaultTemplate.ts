@@ -1,4 +1,5 @@
 import type { IPDFTemplate, AggregatedOrder } from '../types';
+import { matchesPiNumberFieldName } from '../utils/piFieldMatcher';
 
 export const DefaultTemplate: IPDFTemplate = {
   id: 'default',
@@ -9,13 +10,18 @@ export const DefaultTemplate: IPDFTemplate = {
     optional: [],
   },
 
-  generate(data: AggregatedOrder, editedValues?: Record<string, string>): string {
+  generate(data: AggregatedOrder, editedValues?: Record<string, string>, invoiceNumber?: string): string {
     // 订单头信息
     const headerRows = Object.entries(data.header)
-      .filter(([, value]) => value)
       .map(([key, value]) => {
-        const displayValue = editedValues?.[key] ?? value;
-        void key;
+        // PI号 行显示带后缀的导出号，优先于可编辑值
+        const displayValue = matchesPiNumberFieldName(key) && invoiceNumber
+          ? invoiceNumber
+          : editedValues?.[key] ?? value;
+        return { key, displayValue };
+      })
+      .filter(({ displayValue }) => displayValue)
+      .map(({ key, displayValue }) => {
         const label = key === 'serialNo' ? '流水号' :
                       key === 'poNumber' ? 'PO Number' :
                       key === 'billTo' ? 'Bill To' :

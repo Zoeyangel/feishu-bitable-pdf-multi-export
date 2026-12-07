@@ -18,27 +18,30 @@ function generateInvoiceHTML(
 ): string {
   // 通过字段名获取值（优先使用编辑后的值）
   const getValueByField = (fieldName: string): string => {
-    // 首先检查编辑值中的标准key
+    const fn = fieldName.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    // 只有模板允许编辑的字段才使用 editedValues，
+    // 避免把全量聚合（含 Void 行）的旧值带进 Invoice。
     if (editedValues) {
-      // 检查标准化的key
-      const fn = fieldName.toLowerCase().replace(/[^a-z0-9]/g, '');
       if (fn === 'ponumber' && editedValues['poNumber'] !== undefined) return editedValues['poNumber'];
       if (fn === 'shippingmethod' && editedValues['shippingMethod'] !== undefined) return editedValues['shippingMethod'];
       if (fn === 'firm' && editedValues['firm'] !== undefined) return editedValues['firm'];
       if (fn === 'billto' && editedValues['billTo'] !== undefined) return editedValues['billTo'];
       if (fn === 'shipto' && editedValues['shipTo'] !== undefined) return editedValues['shipTo'];
       if (fn === 'inhanddate' && editedValues['inHandDate'] !== undefined) return editedValues['inHandDate'];
-      // 检查原始字段名
-      if (editedValues[fieldName] !== undefined) return editedValues[fieldName];
     }
-    const header = data.header as Record<string, string>;
-    const fn = fieldName.toLowerCase().replace(/[^a-z0-9]/g, '');
-    for (const [k, v] of Object.entries(header)) {
-      if (k.toLowerCase().replace(/[^a-z0-9]/g, '') === fn) return v;
-    }
+
+    // 金额字段始终使用聚合结果，不信任表格里的旧公式/全量值
     if (fn === 'subtotal') return data.subtotal || '';
     if (fn === 'shippingcost' || fn === 'shipping') return data.shippingCost || '';
     if (fn === 'total') return data.total || '';
+
+    // 其余订单头字段从已经过滤 Void 的 data.header 读取
+    const header = data.header as Record<string, string>;
+    for (const [k, v] of Object.entries(header)) {
+      if (k.toLowerCase().replace(/[^a-z0-9]/g, '') === fn) return v;
+    }
+
     return '';
   };
 

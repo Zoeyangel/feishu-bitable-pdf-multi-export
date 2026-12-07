@@ -29,6 +29,12 @@
       <p class="error-hint">请检查多维表格是否包含所需字段，或联系管理员添加</p>
     </div>
 
+    <!-- 发票导出预检错误（Tag / PI号 不合法） -->
+    <div v-if="preflightError" class="preflight-error">
+      <p class="error-text">{{ preflightError }}</p>
+      <p class="error-hint">请修正表格中的 Tag 或 PI号 后重新查询</p>
+    </div>
+
     <div class="actions">
       <button
         class="btn btn-preview"
@@ -56,6 +62,7 @@ interface Props {
   selectedTemplate: string;
   disabled: boolean;
   templateError?: string | null;
+  preflightError?: string | null;
 }
 
 defineProps<Props>();
@@ -124,7 +131,8 @@ const emit = defineEmits<{
   font-size: 12px;
 }
 
-.template-error {
+.template-error,
+.preflight-error {
   background-color: #fff2f0;
   border: 1px solid #ffccc7;
   border-radius: 4px;

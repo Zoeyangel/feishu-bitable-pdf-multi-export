@@ -18,6 +18,9 @@
           </div>
         </div>
 
+        <!-- Tag 字段缺失提示 -->
+        <div v-if="tagHint" class="tag-hint">{{ tagHint }}</div>
+
         <!-- 订单基本信息 -->
         <div class="order-info-section">
           <div class="section-title">订单信息（流水号: {{ order.serialNo }}）</div>
@@ -57,6 +60,10 @@
               <div v-if="item.description" class="preview-item">
                 <span class="label">Description:</span>
                 <span class="value">{{ item.description }}</span>
+              </div>
+              <div v-if="item.tag" class="preview-item">
+                <span class="label">Tag:</span>
+                <span class="value tag-value" :class="`tag-${(item.tag || '').toLowerCase()}`">{{ item.tag }}</span>
               </div>
               <div class="preview-item">
                 <span class="label">QTY:</span>
@@ -144,6 +151,7 @@ interface Props {
   selectedTemplate: string;
   editedValues: Record<string, string>;
   invoiceNumber?: string;
+  tagHint?: string | null;
 }
 
 const props = defineProps<Props>();
@@ -284,6 +292,40 @@ onMounted(() => {
 .items-section,
 .conflict-section {
   margin-bottom: 12px;
+}
+
+.tag-hint {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid #ffe0b2;
+  border-radius: 4px;
+  background: #fff8e6;
+  color: #b26a00;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tag-value {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tag-revised {
+  background: #e8f0ff;
+  color: #3370ff;
+}
+
+.tag-refund {
+  background: #fff1e6;
+  color: #d46b08;
+}
+
+.tag-void {
+  background: #f0f0f0;
+  color: #888888;
 }
 
 .fixed-section:last-child,

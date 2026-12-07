@@ -66,7 +66,7 @@ declare module 'html2canvas' {
   }
 
   interface HTMLCanvasElementExtended extends HTMLCanvasElement {
-    toDataURL(type: string): string;
+    toDataURL(type?: string, quality?: any): string;
   }
 
   function html2canvas(element: HTMLElement, options?: html2canvasOptions): Promise<HTMLCanvasElementExtended>;
