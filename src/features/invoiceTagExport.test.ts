@@ -92,7 +92,7 @@ describe('Invoice Tag export end to end', () => {
     expect(html).not.toContain('$149.00');
     expect(html).not.toContain('$154.00');
 
-    expect(buildWatermarkHTML(analysis.watermark).match(/Revised/g)).toHaveLength(3);
+    expect(buildWatermarkHTML(analysis.watermark).match(/REVISED/g)).toHaveLength(1);
     expect(buildInvoiceFileName(displayNumber)).toBe('Invoice_AG-1794_Revised.pdf');
 
     const defaultHtml = DefaultTemplate.generate(full, undefined, displayNumber);

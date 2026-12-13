@@ -2,19 +2,27 @@ import { describe, expect, it } from 'vitest';
 import { buildWatermarkHTML } from './watermark';
 
 describe('buildWatermarkHTML', () => {
-  it('repeats the tag three times across the diagonal band', () => {
+  it('renders the tag once, in uppercase', () => {
     const html = buildWatermarkHTML('Revised');
 
-    expect(html.match(/Revised/g)).toHaveLength(3);
+    expect(html.match(/REVISED/g)).toHaveLength(1);
+    expect(html).not.toContain('Revised');
   });
 
-  it('uses the sample-A watermark styling', () => {
+  it('uppercases Refund as well', () => {
+    const html = buildWatermarkHTML('Refund');
+
+    expect(html.match(/REFUND/g)).toHaveLength(1);
+  });
+
+  it('uses the large bold SimHei styling on a single diagonal band', () => {
     const html = buildWatermarkHTML('Refund');
 
     expect(html).toContain('rotate(-45deg)');
-    expect(html).toContain('rgba(104,104,104,0.32)');
-    expect(html).toContain('font-size:40pt');
+    expect(html).toContain('SimHei');
+    expect(html).toContain('font-size:90pt');
     expect(html).toContain('font-weight:bold');
+    expect(html).toContain('rgba(104,104,104,0.32)');
     expect(html).toContain('pointer-events:none');
     expect(html).toContain('position:absolute');
   });
