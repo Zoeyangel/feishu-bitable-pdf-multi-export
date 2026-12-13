@@ -24,12 +24,13 @@ const makeRow = (
   product: string,
   qty: string,
   price: string,
-  options: { pi?: string; shipping?: string } = {},
+  options: { pi?: string; shipping?: string; createdAt?: string } = {},
 ): RecordData => ({
   recordId,
   fields: [
     field('fldTag', 'Tag', tag),
     field('fldPi', 'PI号', options.pi ?? 'AG-1794'),
+    field('fldCreated', '创建日期', options.createdAt ?? '2026-12-07 12:00:00'),
     field('fldPo', 'PO number', 'PO-1'),
     field('fldBill', 'Bill to', 'Buyer'),
     field('fldShipTo', 'Ship to', 'Warehouse'),
@@ -127,6 +128,42 @@ describe('Invoice Tag export end to end', () => {
     expect(buildInvoiceFileName(displayNumber)).toBe('Invoice_AG-1794_Refund.pdf');
   });
 
+  it('uses the latest tag for mixed Revised/Refund rows without changing displayed rows or amounts', () => {
+    const records = [
+      makeRow('r1', 'Revised', 'Revised Widget', '1', '$10.00', {
+        createdAt: '2026-12-01 09:00:00',
+      }),
+      makeRow('r2', 'Refund', 'Refund Widget', '2', '$20.00', {
+        createdAt: '2026-12-05 10:00:00',
+      }),
+      makeRow('r3', 'Void', 'Removed Widget', '1', '$99.00', {
+        createdAt: '2026-12-09 10:00:00',
+      }),
+    ];
+
+    const { analysis, invoice, displayNumber } = buildInvoice(records);
+
+    expect(analysis.errors).toEqual([]);
+    expect(analysis.suffix).toBe('_Refund');
+    expect(analysis.watermark).toBe('Refund');
+    expect(displayNumber).toBe('AG-1794_Refund');
+
+    expect(invoice.items.map(item => item.product)).toEqual([
+      'Revised Widget',
+      'Refund Widget',
+    ]);
+    expect(invoice.subtotal).toBe('$50.00');
+    expect(invoice.total).toBe('$55.00');
+
+    const html = generateInvoiceHTML(invoice, undefined, displayNumber);
+    expect(html).toContain('Revised Widget');
+    expect(html).toContain('Refund Widget');
+    expect(html).not.toContain('Removed Widget');
+    expect(html).toContain('AG-1794_Refund');
+    expect(buildWatermarkHTML(analysis.watermark).match(/REFUND/g)).toHaveLength(1);
+    expect(buildInvoiceFileName(displayNumber)).toBe('Invoice_AG-1794_Refund.pdf');
+  });
+
   it('re-exports only the new Revised row and recomputes the filtered totals', () => {
     const records = [
       makeRow('r1', 'Void', 'Widget', '1', '$10.00'),
@@ -153,7 +190,7 @@ describe('Invoice Tag export end to end', () => {
     expect(html).not.toContain('$39.00');
   });
 
-  it('blocks all-Void, mixed Revised/Refund and multiple PI numbers', () => {
+  it('blocks all-Void, tied latest tags and multiple PI numbers', () => {
     const allVoid = analyzeInvoiceTags([
       makeRow('r1', 'Void', 'A', '1', '$1.00'),
     ]);
@@ -163,14 +200,14 @@ describe('Invoice Tag export end to end', () => {
     expect(allVoid.suffix).toBe('');
     expect(allVoid.watermark).toBe('');
 
-    const mixed = analyzeInvoiceTags([
+    const tiedLatestTags = analyzeInvoiceTags([
       makeRow('r1', 'Revised', 'A', '1', '$1.00'),
       makeRow('r2', 'Refund', 'B', '1', '$1.00'),
     ]);
-    expect(mixed.errors).toContain(
-      '非 Void 行同时包含 Revised 和 Refund 标签，无法确定发票后缀',
+    expect(tiedLatestTags.errors).toContain(
+      '非 Void 行的最新创建日期出现多个不同标签（Revised、Refund），无法确定发票后缀',
     );
-    expect(mixed.suffix).toBe('');
+    expect(tiedLatestTags.suffix).toBe('');
 
     const multiplePi = analyzeInvoiceTags([
       makeRow('r1', 'Revised', 'A', '1', '$1.00', { pi: 'AG-1794' }),
@@ -187,6 +224,7 @@ describe('Invoice Tag export end to end', () => {
         recordId: 'r1',
         fields: [
           field('fldPi', 'PI号', 'AG-1794'),
+          field('fldCreated', '创建日期', '2026-12-07 12:00:00'),
           field('fldProduct', 'PRODUCTS', 'Widget'),
           field('fldQty', 'QTY', '1'),
           field('fldPrice', 'UNIT PRICE', '$10.00'),

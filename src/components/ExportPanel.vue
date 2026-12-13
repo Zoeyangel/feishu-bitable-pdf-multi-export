@@ -29,10 +29,10 @@
       <p class="error-hint">请检查多维表格是否包含所需字段，或联系管理员添加</p>
     </div>
 
-    <!-- 发票导出预检错误（Tag / PI号 不合法） -->
+    <!-- 发票导出预检错误（Tag / 创建日期 / PI号 不合法） -->
     <div v-if="preflightError" class="preflight-error">
       <p class="error-text">{{ preflightError }}</p>
-      <p class="error-hint">请修正表格中的 Tag 或 PI号 后重新查询</p>
+      <p class="error-hint">请修正表格中的 Tag、创建日期 或 PI号 后重新查询</p>
     </div>
 
     <div class="actions">

@@ -161,6 +161,7 @@ import { isConfirmedDashboardMode } from './utils/runtimeMode';
 import { findSerialFieldInList } from './utils/serialFieldMatcher';
 import { getSearchTableLookupStrategy, shouldValidateTargetView } from './utils/searchTableStrategy';
 import { matchesTagFieldName } from './utils/tagMatcher';
+import { matchesCreatedDateFieldName } from './utils/createdDateMatcher';
 import { appendInvoiceSuffix, buildInvoiceFileName, stripInvoiceSuffix } from './utils/invoiceNumber';
 import { analyzeInvoiceTags, type InvoiceTagAnalysis } from './utils/invoiceTagAnalysis';
 import { FieldType, type AggregatedOrder, type FieldMeta, type Selection, type InvoiceTableContext } from './types';
@@ -282,6 +283,9 @@ const findPiDateField = (availableFields: FieldMeta[] = fields.value): FieldMeta
 
 const findTagField = (availableFields: FieldMeta[] = fields.value): FieldMeta | undefined =>
   availableFields.find(field => matchesTagFieldName(field.name));
+
+const findCreatedDateField = (availableFields: FieldMeta[] = fields.value): FieldMeta | undefined =>
+  availableFields.find(field => matchesCreatedDateFieldName(field.name));
 
 /**
  * 从 onConfigChange 事件数据中提取 customConfig。
@@ -609,11 +613,13 @@ const loadOrderBySerialNo = async (
     throw new Error(`未找到流水号为 "${serialNo}" 的记录`);
   }
 
-  // Tag/PI 分析（纯计算，不依赖模板和字段勾选）
+  // Tag/PI/创建日期 分析（纯计算，不依赖模板和字段勾选）
   const tagField = findTagField(context.fields);
+  const createdDateField = findCreatedDateField(context.fields);
   const analysis = analyzeInvoiceTags(records, {
     tagFieldId: tagField?.id,
     piFieldId: context.piNumberField?.id,
+    createdDateFieldId: createdDateField?.id,
   });
   invoiceTagAnalysis.value = analysis;
 

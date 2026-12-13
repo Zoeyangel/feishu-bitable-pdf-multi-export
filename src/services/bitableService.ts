@@ -10,6 +10,7 @@ const KNOWN_FIELD_NAMES = [
   '流水号',
   'PI号',
   'PI日期',
+  '创建日期',
   'Tag',
   'PO number',
   'Bill to',

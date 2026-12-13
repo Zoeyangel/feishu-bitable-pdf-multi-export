@@ -1,6 +1,7 @@
 import type { InvoiceSuffix, InvoiceTag, RecordData } from '../types';
 import { matchesPiNumberFieldName } from './piFieldMatcher';
 import { matchesTagFieldName, parseInvoiceTag } from './tagMatcher';
+import { matchesCreatedDateFieldName, parseCreatedDateTimestamp } from './createdDateMatcher';
 import { normalizeInvoiceNumberForKey, stripInvoiceSuffix } from './invoiceNumber';
 
 export interface InvoiceTagAnalysis {
@@ -8,6 +9,8 @@ export interface InvoiceTagAnalysis {
   hasTagField: boolean;
   /** 是否找到 PI号列 */
   hasPiField: boolean;
+  /** 是否找到 创建日期 列 */
+  hasCreatedDateField: boolean;
   /** recordId -> 该行的 Tag */
   rowTags: Record<string, InvoiceTag | null>;
   /** 非 Void 行出现过的标签（去重） */
@@ -27,6 +30,7 @@ export interface InvoiceTagAnalysis {
 interface AnalyzeInvoiceTagOptions {
   tagFieldId?: string;
   piFieldId?: string;
+  createdDateFieldId?: string;
 }
 
 const resolveFieldId = (
@@ -59,9 +63,10 @@ const readFieldValue = (
 };
 
 /**
- * 从该流水号的所有原始记录里读 Tag 和 PI号，得出：
+ * 从该流水号的所有原始记录里读 Tag、PI号 和创建日期，得出：
  * - 每一行的 Tag
  * - 非 Void 行的标签集合（决定后缀/水印）
+ * - Revised + Refund 并存时，由创建日期最新的非 Void 行决定后缀
  * - 基础 PI号（所有行，含 Void）
  * - 阻止 Invoice 导出的错误
  *
@@ -73,6 +78,11 @@ export const analyzeInvoiceTags = (
 ): InvoiceTagAnalysis => {
   const tagFieldId = resolveFieldId(records, options.tagFieldId, matchesTagFieldName);
   const piFieldId = resolveFieldId(records, options.piFieldId, matchesPiNumberFieldName);
+  const createdDateFieldId = resolveFieldId(
+    records,
+    options.createdDateFieldId,
+    matchesCreatedDateFieldName,
+  );
 
   const rowTags: Record<string, InvoiceTag | null> = {};
   const nonVoidTagSet = new Set<InvoiceTag>();
@@ -101,31 +111,80 @@ export const analyzeInvoiceTags = (
     }
   }
 
+  const nonVoidRecords = records.filter(record => rowTags[record.recordId] !== 'Void');
   const nonVoidTags = [...nonVoidTagSet];
   const hasRevised = nonVoidTagSet.has('Revised');
   const hasRefund = nonVoidTagSet.has('Refund');
   const errors: string[] = [];
 
-  if (records.length > 0 && records.every(record => rowTags[record.recordId] === 'Void')) {
+  if (records.length > 0 && nonVoidRecords.length === 0) {
     errors.push('该流水号所有行均已作废（Void），没有可导出的内容');
   }
 
-  if (hasRevised && hasRefund) {
-    errors.push('非 Void 行同时包含 Revised 和 Refund 标签，无法确定发票后缀');
+  // 创建日期只读取非 Void 行；Void 行即使缺日期也不影响导出。
+  const createdDateByRecordId = new Map<string, number>();
+  if (records.length > 0 && !createdDateFieldId) {
+    errors.push('未找到创建日期列，无法确定发票标签');
+  } else if (createdDateFieldId) {
+    for (const record of nonVoidRecords) {
+      const timestamp = parseCreatedDateTimestamp(
+        readFieldValue(record, createdDateFieldId, matchesCreatedDateFieldName),
+      );
+      if (timestamp !== null) {
+        createdDateByRecordId.set(record.recordId, timestamp);
+      }
+    }
+
+    if (createdDateByRecordId.size !== nonVoidRecords.length) {
+      errors.push('部分行缺少有效的创建日期，无法确定发票标签');
+    }
   }
 
   if (piValues.length > 1) {
     errors.push(`同一流水号下存在多个不同的 PI号：${piValues.join('、')}，请先核对后再导出`);
   }
 
-  const suffix: InvoiceSuffix | '' =
-    hasRevised && !hasRefund ? '_Revised'
-      : hasRefund && !hasRevised ? '_Refund'
-        : '';
+  let suffix: InvoiceSuffix | '' = '';
+
+  if (hasRevised && hasRefund) {
+    const canRankByCreatedDate = !!createdDateFieldId
+      && createdDateByRecordId.size === nonVoidRecords.length;
+
+    if (canRankByCreatedDate) {
+      const latestTimestamp = Math.max(
+        ...nonVoidRecords.map(record => createdDateByRecordId.get(record.recordId)!),
+      );
+      const latestRows = nonVoidRecords.filter(
+        record => createdDateByRecordId.get(record.recordId) === latestTimestamp,
+      );
+      const latestTags = new Set<InvoiceTag>();
+
+      for (const record of latestRows) {
+        const tag = rowTags[record.recordId];
+        if (tag === 'Revised' || tag === 'Refund') {
+          latestTags.add(tag);
+        }
+      }
+
+      if (latestTags.size > 1) {
+        errors.push('非 Void 行的最新创建日期出现多个不同标签（Revised、Refund），无法确定发票后缀');
+      } else if (latestTags.has('Revised')) {
+        suffix = '_Revised';
+      } else if (latestTags.has('Refund')) {
+        suffix = '_Refund';
+      }
+      // 最新行没有 Tag 时保持空后缀、无水印。
+    }
+  } else if (hasRevised) {
+    suffix = '_Revised';
+  } else if (hasRefund) {
+    suffix = '_Refund';
+  }
 
   return {
     hasTagField: !!tagFieldId,
     hasPiField: !!piFieldId,
+    hasCreatedDateField: !!createdDateFieldId,
     rowTags,
     nonVoidTags,
     suffix,
